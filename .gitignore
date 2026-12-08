@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+configs/paths.json
+MMDG-Benchmark
+weights
+outputs/
+*.log
+*.out

@@ -1,0 +1,49 @@
+{
+  "C": {
+    "root": "/path/to/CASIA-CeFA",
+    "remap": [
+      [
+        "^CeFA/",
+        ""
+      ]
+    ],
+    "_note": "Root of the CASIA-CeFA frames; 'remap' rewrites the relative paths of the MMDG list files to your folder layout."
+  },
+  "S": {
+    "root": "/path/to/CASIA-SURF",
+    "remap": [
+      [
+        "^CASIA-SURF-CROP/",
+        ""
+      ]
+    ],
+    "_note": "Root of the original CASIA-SURF (cropped) frames, as used by the MMDG lists."
+  },
+  "W": {
+    "format": "wmca_hdf5",
+    "root": "/path/to/WMCA",
+    "cdit_root": "/path/to/WMCA/preprocessed-face-station_CDIT",
+    "rgb_root": "/path/to/WMCA/preprocessed-face-station_RGB",
+    "_note": "Read from the official preprocessed HDF5 (128x128). Frames past a video's end (2 short videos) are clamped."
+  },
+  "P": {
+    "format": "padisi_npz",
+    "root": "/path/to/PADISI-Face",
+    "channels": {
+      "rgb": [
+        2,
+        1,
+        0
+      ],
+      "depth": [
+        4
+      ],
+      "ir": [
+        3
+      ]
+    },
+    "depth_norm": "raw",
+    "_note": "Folder of padisi_USC_FACE_MULTI_SPECTRAL_preprocessed/*.npz; data[0] is (22,320,256) in [0,1]. skip_bad_files=true skips unreadable files (in our copy, 019fa6b0.npz of P-test was corrupt).",
+    "skip_bad_files": true
+  }
+}
