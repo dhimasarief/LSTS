@@ -82,3 +82,7 @@ This research was funded by the International Partnership Research Program (Prog
 2026 of the Directorate of Downstreaming and Partnership, Directorate General of Research and Development, under
 contract No. 312/SPK/C.C4/PPK.DHK/IX/2026 with Universitas Pembangunan Nasional "Veteran" Yogyakarta. Computational
 resources were provided by the National Research and Innovation Agency of Indonesia (BRIN).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
