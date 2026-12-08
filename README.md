@@ -1,4 +1,4 @@
-# LSTS: Live/Spoof Text Scores on Frozen Vision-Language Features for Generalized Multimodal Face Anti-Spoofing
+# LSTS: A Frozen Multi-Depth Vision-Language Readout with Live/Spoof Text Scores for Generalized Multimodal Face Anti-Spoofing
 
 LSTS is a deliberately simple model for generalized multimodal (RGB, depth, infrared) face anti-spoofing on the MMDG
 benchmark (CASIA-CeFA, PADISI-Face, CASIA-SURF, WMCA):
@@ -21,6 +21,8 @@ score. The model has 9,232 trainable parameters and needs one pass of the frozen
 | 2+: missing during training | 7.37 |
 | 3: two sources, CW->PS / PS->CW | 12.13 / 10.29 |
 
+With the larger CLIP ViT-L/14 (blocks 6, 12, 18, 24), the Protocol 1 mean HTER is 3.56%.
+
 ## Installation
 
 ```bash
@@ -39,7 +41,8 @@ Developed with Python 3.12, PyTorch 2.5 (CUDA 11.8 / 12.1) on NVIDIA V100 and A1
    PADISI-Face from the preprocessed `.npz` files (see the docstring of `lsts/data.py`).
 
 For the backbone comparison only, put the ViT (`vit_base_patch16_224.orig_in21k_ft_in1k.bin`, timm) and DINO
-(`dino_vitbase16_pretrain.pth`, official release) ViT-B/16 weights in `weights/`.
+(`dino_vitbase16_pretrain.pth`, official release) ViT-B/16 weights in `weights/`. CLIP ViT-L/14 is downloaded by the
+`clip` package; SigLIP (`--backbone siglip`) additionally needs `pip install open_clip_torch timm transformers`.
 
 ## Reproducing the paper
 
@@ -66,9 +69,11 @@ and lambda were chosen by leave-one-source-out validation on the source datasets
 lsts/data.py         MMDG data loader (CASIA-CeFA, PADISI-Face, CASIA-SURF, WMCA)
 lsts/metrics.py      HTER / AUC
 tools/layer_hter.py  feature extraction, text scores, heads, all protocols, ablations, bootstrap, figure data
-tools/backbone_heads.py  ViT / DINO / CLIP backbones with the same heads
+tools/backbone_heads.py  ViT / DINO / CLIP / CLIP ViT-L/14 / SigLIP backbones with the same heads (+ text for CLIP, SigLIP)
+tools/finetune_analysis.py  frozen readout vs. full fine-tuning and LP-FT of the same encoder, feature drift (CKA)
 tools/complexity.py  FLOPs, parameters, speed
 tools/evidence_maps.py   exact per-patch evidence maps
+tools/evidence_stats.py  the same decomposition averaged over all test images by class, modality and region
 tools/make_figs.py   PGFPlots figures from the logs
 ```
 

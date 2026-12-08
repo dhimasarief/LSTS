@@ -30,6 +30,9 @@ ap.add_argument("--lam", type=float, default=1e-3, help="L2 weight of the probe;
 ap.add_argument("--mapctl", action="store_true", help="with --map4: also the unrelated-object maps (grad-obj0/1/2) and the centre prior, at all of 3,6,9,12, plus LOSO")
 ap.add_argument("--boot", type=int, default=0, help="with --zs: paired bootstrap over test images (N resamples, per class) of the HTER difference no text - text score")
 ap.add_argument("--checks", action="store_true", help="source-only: L-BFGS convergence and per-modality share, no map vs grad-ls; test splits are not loaded")
+ap.add_argument("--prompts", default="paper", choices=["paper", "generic"], help="generic: LIVE / SPOOF prompts that name no attack type (leakage check)")
+ap.add_argument("--textoff", action="store_true", help="with --zs: heads trained with the text score, text score switched off at TEST time (set to its source mean, i.e. 0 after standardisation); P1 and P2")
+ap.add_argument("--extra", action="store_true", help="with --zs --nprompts: reviewer baselines: zero-shot CLIP alone on the test sets, layer-12 probe with / without text, text score on a subset of modalities, LOSO of the ablation rows and of K = 1, 3, 5 prompts")
 ap.add_argument("--p2ponly", action="store_true", help="with --zs: run only Protocol 2+")
 ap.add_argument("--p2plus", action="store_true", help="with --map4: Protocol 2+ (each training sample's D and IR missing independently with p=0.7, MMDG++ Sec. IV), heads only")
 a = ap.parse_args(); dev = a.device; torch.manual_seed(0)
@@ -39,6 +42,9 @@ LIVE = ("a real human face", "a live person in front of the camera", "a genuine 
 SPOOF = ("a face printed on paper", "a face shown on a screen", "a person wearing a mask", "a fake face made of plastic or silicone", "a flat picture of a face held in front of the camera")
 OBJ = ("a red car", "a bowl of fruit", "a wooden chair", "a mountain lake", "a city street", "a guitar", "a bookshelf", "a sailing boat")
 DIR = ("face", "ls", "obj0", "obj1", "obj2", "live", "spoof"); SIGNED = {"ls"}; K = 4; LAYERS = (3, 6, 9, 12)
+if a.prompts == "generic":                                                          # attack-type-free descriptions
+    LIVE = ("a real face", "a live face", "a genuine face", "an authentic face", "a bona fide face")
+    SPOOF = ("a fake face", "a spoof face", "a forged face", "an imitation of a face", "a fake presentation of a face")
 if a.nprompts: DIR += ("ls1", "ls3"); SIGNED |= {"ls1", "ls3"}                   # live - spoof from the first 1 / 3 prompts of each class
 
 cm, _ = clip.load("ViT-B/16", device="cpu", jit=False); cm = cm.float().to(dev).eval(); v = cm.visual
@@ -191,6 +197,7 @@ for d in [x for x in Y if "~" in x]:                                            
 if a.aug_k: print("train splits with augmented copies:", {d: len(Y[d]) for d in DS}, flush=True)
 
 
+TEXTOFF = False
 LAM = a.lam                                                                         # L2 weight of probe(); --figdata sweeps it
 
 
@@ -206,6 +213,7 @@ def probe(tr, ytr, te, drop=(), trmiss=None):
     tr, te = (tr - mu) / sd, (te - mu) / sd
     if trmiss is not None: tr = (tr.view(len(tr), len(MODALITIES), -1) * (~trmiss)[..., None]).flatten(1)
     if drop: te = te.view(len(te), len(MODALITIES), -1).clone(); te[:, [MODALITIES.index(m) for m in drop]] = 0; te = te.flatten(1)
+    if TEXTOFF: te = te.view(len(te), len(MODALITIES), -1).clone(); te[:, :, -1] = 0; te = te.flatten(1)       # text score at its source mean
     w = torch.zeros(tr.shape[1] + 1, device=dev, requires_grad=True)
     wt = torch.where(ytr == 1, 0.5 / (ytr == 1).float().mean(), 0.5 / (ytr == 0).float().mean())
     opt = torch.optim.LBFGS([w], max_iter=100, line_search_fn="strong_wolfe")
@@ -216,6 +224,9 @@ def probe(tr, ytr, te, drop=(), trmiss=None):
 
 
 def feats(d, l, nn):
+    if "@" in nn:                                                                   # "zs-ls@rgb+ir": text score kept for these modalities only (others: constant 0 -> 0 after standardisation)
+        nn, keep = nn.split("@"); keep = keep.split("+")
+        return torch.cat([X["rgb", l, nn, m][d].flatten(1).float() * (1 if m in keep else torch.cat([torch.ones(768), torch.zeros(1)])) for m in MODALITIES], 1).to(dev)
     return torch.cat([(X["rgb", l, nn, m][d][:, 0] if nn == "mean" else X["rgb", l, nn, m][d].flatten(1)).float() for m in MODALITIES], 1).to(dev)
 
 
@@ -296,13 +307,14 @@ if a.checks:
                       f"conv {o['conv'][0]:.5f}/{o['conv'][1]:.1e}/{o['conv'][2]:5d}  "
                       f"|w|2 " + " ".join(f"{v:.2f}" for v in wn) + "  var " + " ".join(f"{v:.2f}" for v in sv), flush=True)
     sys.exit()
-def run_loso(name, use):
+def run_loso(name, use, concat=False):
     """source only: for every task, train on two of its three sources and validate on the third (its TRAIN split); mean HTER"""
     D = {d: {l: feats(d, l, nn) for l, nn in use.items()} for d in DS}; r = []
     for t in DS:
         s = [d for d in DS if d != t]
         for v in s:
             tr = [d for d in s if d != v]; y = torch.from_numpy(np.concatenate([Y[d] for d in tr])).to(dev)
+            if concat: r.append(evaluate(probe(torch.cat([torch.cat([D[d][l] for l in use], 1) for d in tr]), y, torch.cat([D[v][l] for l in use], 1)), Y[v])["HTER"]); continue
             r.append(evaluate(np.mean([probe(torch.cat([D[d][l] for d in tr]), y, D[v][l]) for l in use], 0), Y[v])["HTER"])
     print(f"{name:24s} LOSO val HTER (12 folds) mean {np.mean(r):5.2f}  per task " + "  ".join(f"{np.mean(r[3 * i:3 * i + 3]):5.2f}" for i in range(4)), flush=True)
 
@@ -358,10 +370,31 @@ if a.zs and a.boot:
         diff = np.array(diff); full = np.mean([evaluate(S["no text"][i], Y[t + "t"])["HTER"] - evaluate(S["text"][i], Y[t + "t"])["HTER"] for i, t in enumerate(DS)])
         print(f"{k:4s} HTER(no text) - HTER(text) = {full:5.2f}  95% CI [{np.percentile(diff, 2.5):5.2f}, {np.percentile(diff, 97.5):5.2f}]  P(diff <= 0) = {(diff <= 0).mean():.3f}", flush=True)
     sys.exit()
-if a.zs and a.nprompts:
+if a.zs and a.nprompts and not a.extra:
     print("\n== number of LIVE / SPOOF prompts in the text score (0 = no text); Protocol 2, 'none' = Protocol 1, HTER/AUC: C P S W, mean")
     for u in (("0 prompts (no text)", {l: "mean" for l in LAYERS}), ("1 prompt", {l: "zs-ls1" for l in LAYERS}), ("3 prompts", {l: "zs-ls3" for l in LAYERS}), ("5 prompts", {l: "zs-ls" for l in LAYERS})):
         run_p2(*u)
+    sys.exit()
+if a.zs and a.extra:
+    print("\n== zero-shot CLIP alone (no training): live - spoof text score of each modality and their sum on the TEST split, HTER/AUC: C P S W, mean")
+    for k in MODALITIES + ("sum",):
+        r = [evaluate((sum(X["rgb", 12, "zs-ls", m][t + "t"][:, 0, -1].float() for m in MODALITIES) if k == "sum" else X["rgb", 12, "zs-ls", k][t + "t"][:, 0, -1].float()).numpy(), Y[t + "t"]) for t in DS]
+        print(f"zero-shot {k:14s}", "  ".join(f"{z['HTER']:5.2f}/{z['AUC']:5.2f}" for z in r), f"  mean {np.mean([z['HTER'] for z in r]):5.2f}/{np.mean([z['AUC'] for z in r]):5.2f}", flush=True)
+    print("\n== Protocol 1 and LOSO of the ablation rows (heads = per-layer heads averaged; concat = one head)")
+    rows = [(f"layer {l} only", {l: "mean"}) for l in LAYERS] + [("layer 12 + text", {12: "zs-ls"}), ("four heads, no text", {l: "mean" for l in LAYERS}), ("four heads + text", {l: "zs-ls" for l in LAYERS})]
+    for nm, u in rows: run_loso(nm, u); run(nm, u)
+    run_loso("concat, no text", {l: "mean" for l in LAYERS}, concat=True)
+    run_loso("concat + text", {l: "zs-ls" for l in LAYERS}, concat=True); run("concat + text (P1)", {l: "zs-ls" for l in LAYERS})
+    print("\n== text score on a subset of modalities (four heads)")
+    for keep in ("rgb", "depth", "ir", "rgb+ir", "rgb+depth", "depth+ir"):
+        u = {l: f"zs-ls@{keep}" for l in LAYERS}; run_loso(f"text {keep}", u); run(f"text {keep}", u)
+    print("\n== LOSO of the number of prompts K (K = 0 and 5: rows above)")
+    for k in ("ls1", "ls3"): run_loso(f"K={k[2:]} prompts", {l: f"zs-{k}" for l in LAYERS})
+    sys.exit()
+if a.zs and a.textoff:
+    print("\n== text score switched off at test time (heads trained with it); Protocol 2, 'none' = Protocol 1, HTER/AUC: C P S W, mean")
+    run_p2("zs-ls, text on", {l: "zs-ls" for l in LAYERS}); TEXTOFF = True; run_p2("zs-ls, text off at test", {l: "zs-ls" for l in LAYERS}); TEXTOFF = False
+    run_p2("no map (no text)", {l: "mean" for l in LAYERS})
     sys.exit()
 if a.zs and a.p3:
     print("\n== Protocol 3 (two source domains), HTER/AUC")

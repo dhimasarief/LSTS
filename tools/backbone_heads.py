@@ -5,6 +5,10 @@ class-balanced L2 logistic regression per layer (L-BFGS, as tools/layer_hter.py)
   clip : CLIP ViT-B/16 (OpenAI), the backbone of our method; must reproduce tools/layer_hter.py "no map" (5.93)
   vit  : ViT-B/16, ImageNet-21k pre-trained and ImageNet-1k fine-tuned (Dosovitskiy et al.), timm orig_in21k_ft_in1k
   dino : DINO ViT-B/16, self-supervised on ImageNet (Caron et al.)
+  clip-l14 : CLIP ViT-L/14 (OpenAI), 24 blocks; read at blocks 6, 12, 18, 24 (the same relative depths as 3, 6, 9, 12)
+  siglip : SigLIP ViT-B/16 (Zhai et al., ICCV 2023; open_clip "ViT-B-16-SigLIP", webli), no class token: average of all 196 tokens;
+           needs open_clip_torch, timm and transformers (see requirements.txt)
+With a CLIP or SigLIP backbone the full LSTS (four heads + zero-shot live - spoof text score per modality, prompts of tools/layer_hter.py) is also reported.
 Weights in weights/ (downloaded from the official DINO site and the timm Hugging Face hub); loaded with weights_only=True.
 Usage: python tools/backbone_heads.py --backbone vit [--limit N]
 """
@@ -17,9 +21,9 @@ from lsts.data import CLIP_MEAN, CLIP_STD, MultiModalFAS, load_paths_config
 from lsts.metrics import evaluate
 from lsts.templates import MODALITIES
 
-ap = argparse.ArgumentParser(); ap.add_argument("--backbone", required=True, choices=["clip", "vit", "dino"])
+ap = argparse.ArgumentParser(); ap.add_argument("--backbone", required=True, choices=["clip", "vit", "dino", "clip-l14", "siglip"])
 ap.add_argument("--limit", type=int, default=0); ap.add_argument("--lam", type=float, default=1e-3); a = ap.parse_args(); dev = "cuda"; torch.manual_seed(0)
-LAYERS, DS = (3, 6, 9, 12), "CPSW"
+LAYERS, DS = ((6, 12, 18, 24) if a.backbone == "clip-l14" else (3, 6, 9, 12)), "CPSW"
 
 
 class Block(nn.Module):
@@ -53,14 +57,36 @@ class ViT(nn.Module):
         return out
 
 
-if a.backbone == "clip":
-    v = clip.load("ViT-B/16", device="cpu", jit=False)[0].float().visual.to(dev).eval()
-    def tokens(x):
+NOUN = {"rgb": "a photo", "depth": "a depth map", "ir": "an infrared image"}          # as tools/layer_hter.py
+LIVE = ("a real human face", "a live person in front of the camera", "a genuine face with natural skin", "a three-dimensional face of a living person", "a bare face without any covering")
+SPOOF = ("a face printed on paper", "a face shown on a screen", "a person wearing a mask", "a fake face made of plastic or silicone", "a flat picture of a face held in front of the camera")
+TEXT = a.backbone.startswith("clip") or a.backbone == "siglip"
+if a.backbone == "siglip":
+    import open_clip
+    sm = open_clip.create_model_and_transforms("ViT-B-16-SigLIP", pretrained="webli")[0].float().to(dev).eval(); tok = open_clip.get_tokenizer("ViT-B-16-SigLIP"); tr_ = sm.visual.trunk
+    with torch.no_grad():
+        enc = lambda m, ps: F.normalize(sm.encode_text(tok([f"{NOUN[m]} of {p}." for p in ps]).to(dev)), dim=-1)
+        TXT = {m: enc(m, LIVE).mean(0) - enc(m, SPOOF).mean(0) for m in MODALITIES}
+    def tokens(x, m=None):
+        t = tr_.norm_pre(tr_.patch_drop(tr_._pos_embed(tr_.patch_embed(x)))); out = {}
+        for l, b in enumerate(tr_.blocks, 1):
+            t = b(t)
+            if l in LAYERS: out[l] = t.mean(1)
+        out["text"] = F.normalize(sm.encode_image(x), dim=-1) @ TXT[m]
+        return out
+    MEAN, STD = (0.5,) * 3, (0.5,) * 3
+elif TEXT:
+    cmod = clip.load({"clip": "ViT-B/16", "clip-l14": "ViT-L/14"}[a.backbone], device="cpu", jit=False)[0].float().to(dev).eval(); v = cmod.visual
+    with torch.no_grad():
+        enc = lambda m, ps: F.normalize(cmod.encode_text(clip.tokenize([f"{NOUN[m]} of {p}." for p in ps]).to(dev)), dim=-1)
+        TXT = {m: enc(m, LIVE).mean(0) - enc(m, SPOOF).mean(0) for m in MODALITIES}
+    def tokens(x, m=None):
         t = v.conv1(x).flatten(2).permute(0, 2, 1)
         t = v.ln_pre(torch.cat([v.class_embedding.expand(len(x), 1, -1), t], 1) + v.positional_embedding); out = {}
         for l, b in enumerate(v.transformer.resblocks, 1):
             t = b(t.permute(1, 0, 2)).permute(1, 0, 2)
             if l in LAYERS: out[l] = t[:, 1:].mean(1)
+        o = v.ln_post(t[:, 0]) @ v.proj; out["text"] = (o / o.norm(dim=-1, keepdim=True)) @ TXT[m]
         return out
     MEAN, STD = CLIP_MEAN, CLIP_STD
 else:
@@ -80,9 +106,11 @@ with torch.no_grad():
         if a.limit: ds = Subset(ds, np.random.default_rng(0).permutation(len(ds))[:a.limit].tolist())
         ft, ys = {l: [] for l in LAYERS}, []
         for x, y, _ in DataLoader(ds, 64, num_workers=7):
-            ys.append(y); o = {m: tokens((x[m].to(dev) * cs + cm - bm) / bs) for m in MODALITIES}   # data are CLIP-normalised
-            for l in LAYERS: ft[l].append(torch.cat([o[m][l] for m in MODALITIES], 1).half().cpu())
-        X[d], Y[d] = {l: torch.cat(ft[l]).float().to(dev) for l in LAYERS}, torch.cat(ys).numpy()
+            ys.append(y); o = {m: (tokens((x[m].to(dev) * cs + cm - bm) / bs, m) if TEXT else tokens((x[m].to(dev) * cs + cm - bm) / bs)) for m in MODALITIES}   # data are CLIP-normalised
+            for l in LAYERS:
+                ft[l].append(torch.cat([o[m][l] for m in MODALITIES], 1).half().cpu())
+                if TEXT: ft.setdefault(("t", l), []).append(torch.cat([torch.cat([o[m][l], o[m]["text"][:, None]], 1) for m in MODALITIES], 1).half().cpu())
+        X[d], Y[d] = {l: torch.cat(ft[l]).float().to(dev) for l in ft}, torch.cat(ys).numpy()
         print(f"{d}: {len(Y[d])} images", flush=True)
 
 
@@ -97,9 +125,10 @@ def probe(tr, ytr, te):
     opt.step(f); return (te @ w[1:] + w[0]).detach().cpu().numpy()
 
 
-r = []
-for t in DS:
-    s = [d for d in DS if d != t]; y = torch.from_numpy(np.concatenate([Y[d] for d in s])).to(dev)
-    r.append(evaluate(np.mean([probe(torch.cat([X[d][l] for d in s]), y, X[t + "t"][l]) for l in LAYERS], 0), Y[t + "t"]))
-print(f"\n== Protocol 1, backbone {a.backbone}, four heads w/o text, HTER/AUC: C P S W, mean")
-print("  ".join(f"{z['HTER']:5.2f}/{z['AUC']:5.2f}" for z in r), f"  mean {np.mean([z['HTER'] for z in r]):5.2f}/{np.mean([z['AUC'] for z in r]):5.2f}", flush=True)
+for nm, key in [("four heads w/o text", lambda l: l)] + ([("four heads + text (LSTS)", lambda l: ("t", l))] if TEXT else []):
+    r = []
+    for t in DS:
+        s_ = [d for d in DS if d != t]; y = torch.from_numpy(np.concatenate([Y[d] for d in s_])).to(dev)
+        r.append(evaluate(np.mean([probe(torch.cat([X[d][key(l)] for d in s_]), y, X[t + "t"][key(l)]) for l in LAYERS], 0), Y[t + "t"]))
+    print(f"\n== Protocol 1, backbone {a.backbone}, {nm}, layers {LAYERS}, HTER/AUC: C P S W, mean")
+    print("  ".join(f"{z['HTER']:5.2f}/{z['AUC']:5.2f}" for z in r), f"  mean {np.mean([z['HTER'] for z in r]):5.2f}/{np.mean([z['AUC'] for z in r]):5.2f}", flush=True)
