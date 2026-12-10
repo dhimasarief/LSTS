@@ -105,7 +105,7 @@ with torch.no_grad():
         ds = MultiModalFAS(d[0], "test" if d.endswith("t") else "train", cfg, bench)
         if a.limit: ds = Subset(ds, np.random.default_rng(0).permutation(len(ds))[:a.limit].tolist())
         ft, ys = {l: [] for l in LAYERS}, []
-        for x, y, _ in DataLoader(ds, 64, num_workers=0):      # Windows: worker processes would re-run this script
+        for x, y, _ in DataLoader(ds, 64, num_workers=7):
             ys.append(y); o = {m: (tokens((x[m].to(dev) * cs + cm - bm) / bs, m) if TEXT else tokens((x[m].to(dev) * cs + cm - bm) / bs)) for m in MODALITIES}   # data are CLIP-normalised
             for l in LAYERS:
                 ft[l].append(torch.cat([o[m][l] for m in MODALITIES], 1).half().cpu())
