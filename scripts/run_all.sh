@@ -1,6 +1,6 @@
 #!/bin/bash
 # Reproduce the experiments of the paper (one GPU).  Run from the repository root.
-set -e
+set -euo pipefail
 mkdir -p outputs/logs
 python -u tools/layer_hter.py --zs              | tee outputs/logs/zs.log          # LOSO validation, Protocols 1, 2, 2+ (Tables II-IV)
 python -u tools/layer_hter.py --zs --p3         | tee outputs/logs/p3.log          # Protocol 3 (Table V)

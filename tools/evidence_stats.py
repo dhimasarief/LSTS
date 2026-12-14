@@ -1,11 +1,16 @@
-"""Evidence statistics of LSTS over ALL test images (quantifies the per-image maps of tools/evidence_maps.py).
+"""Evidence statistics of LSTS over ALL test images (quantifies the maps of tools/evidence_maps.py).
 
-The method of tools/layer_hter.py --zs (lambda 1e-3).  Because each head is linear in the patch AVERAGE, the score of an
-image splits exactly into one term per patch and modality, one text-score term per modality and a bias (see
-tools/evidence_maps.py).  For every sub-protocol and every target test image these terms are computed and averaged by
-class (live / spoof), modality and region of the 14x14 patch grid (upper / middle / lower third, centre 8x8 vs border),
-and, for CASIA-CeFA, by attack group (print/replay vs mask).  Writes average maps to outputs/figures/evidence_avg/.
-Usage: python tools/evidence_stats.py [LIMIT_TRAIN [LIMIT_TEST]]   (limits for a smoke test only)
+The method of tools/layer_hter.py --zs (lambda 1e-3): per layer l in 3, 6, 9, 12 and modality m the average of the 196 patch
+tokens after block l, plus the zero-shot live - spoof text score c_m; standardized; one class-balanced L2 logistic head per
+layer; the four scores averaged.  Because each head is linear in the patch AVERAGE, the final score splits exactly into
+  g = sum_m sum_i  P[m, i]  +  sum_m  T[m]  +  b,
+  P[m, i] = 1/4 sum_l (1/196) w_{l,m}^T (h_{l,m,i} - mu_{l,m}) / sd_{l,m}     (patch i of modality m)
+  T[m]    = 1/4 sum_l w_{l,m,text} (c_m - mu) / sd                            (text-score term)
+  b       = 1/4 sum_l b_l
+(the check |g - sum| is printed).  For every sub-protocol, one spoof image of the target TEST split is drawn at random
+(seed 0, not hand-picked; visualization only, nothing is selected).  Writes paper/figures/evidence/*.png and
+paper/figures/fig7_evidence.tex.  Red = pushes towards live, blue = towards spoof; one colour scale per sample (all
+modalities), so the three maps of a sample are comparable.
 """
 import os, sys
 import clip, numpy as np, torch, torch.nn.functional as F
@@ -127,4 +132,4 @@ for t in "WSPC":
             ov = np.zeros((224, 224, 3)); ov[..., 0] = np.clip(mp, 0, 1); ov[..., 2] = np.clip(-mp, 0, 1); ov += 0.15 * (1 - np.abs(mp))[..., None]
             Image.fromarray((np.clip(ov, 0, 1) * 255).astype("uint8")).save(os.path.join(OUT, f"{t}_{m}_{nm}.png"))
 np.savez(os.path.join(OUT, "evidence_stats.npz"), **{f"{t}_{k}": (S[t][0].numpy() if k == "P" else S[t][1].numpy() if k == "T" else S[t][2]) for t in "WSPC" for k in ("P", "T", "y")})
-print("wrote outputs/figures/evidence_avg/", flush=True)
+print("wrote paper/figures/evidence_avg/", flush=True)

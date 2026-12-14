@@ -1,8 +1,11 @@
-torch>=2.1
-torchvision>=0.16
+torch>=2.5
+torchvision>=0.20
 numpy
 scipy
 scikit-learn
 pillow
 h5py
 git+https://github.com/openai/CLIP.git
+matplotlib
+opencv-python
+timm

@@ -6,3 +6,8 @@ weights
 outputs/
 *.log
 *.out
+
+external/
+data/
+experiments/*results/
+experiments/ablation_runs/
