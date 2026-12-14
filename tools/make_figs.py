@@ -5,7 +5,7 @@
   fig3_layers.tex   : Protocol 1 mean HTER of each single-depth head and of the average of four, with and without text
   fig4_lambda.tex   : L2 sweep, source-only LOSO validation and Protocol 1 test
   fig5_share.tex    : per-modality share of each head's training-score variance
-Usage: python tools/layer_hter.py --zs --figdata > figdata.log;  LAM=1e-3 python tools/make_figs.py figdata.log
+Usage with an existing figure-data log and score archive: LAM=1e-3 python tools/make_figs.py figdata.log
 """
 import os, re, sys
 import numpy as np

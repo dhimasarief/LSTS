@@ -44,77 +44,16 @@ For the backbone comparison only, put the ViT (`vit_base_patch16_224.orig_in21k_
 (`dino_vitbase16_pretrain.pth`, official release) ViT-B/16 weights in `weights/`. CLIP ViT-L/14 is downloaded by the
 `clip` package; SigLIP (`--backbone siglip`) additionally needs `pip install open_clip_torch timm transformers`.
 
-## Reproducing the paper
+## Available scripts
 
-```bash
-bash scripts/run_all.sh
-```
-
-runs the original GPU experiment suite and writes logs to `outputs/logs/`; each command is annotated with the table or figure it
-produces. The main results come from
-
-```bash
-python tools/layer_hter.py --zs           # source-only LOSO validation, Protocols 1, 2 and 2+
-python tools/layer_hter.py --zs --p3      # Protocol 3
-```
-
-Training is deterministic (convex objective, full-batch L-BFGS, no sampling, no augmentation). HTER is computed at
-the equal-error threshold of each test set, following SSDG; AUC is threshold-free. No design choice uses the target
-test sets: the layers are fixed by citation, the prompts were written before the experiments, and the use of text
-and lambda were chosen by leave-one-source-out validation on the source datasets.
-
-## Revision experiments
-
-Run these commands from the repository root. Prepare the four datasets and protocol lists first.
-
-```bash
-python tools/layer_hter.py --cache-only
-python experiments/evaluation_protocol.py
-for seed in 0 1 2 3 4; do python experiments/evaluation_protocol.py --seed "$seed"; done
-python experiments/summarize_evaluation.py
-python experiments/decompose.py
-python experiments/matched_control.py
-python experiments/depth_analysis.py
-python experiments/run_ablations.py cached
-python experiments/extract_ablations.py clip experiments/ablation_runs
-python experiments/run_ablations.py clip
-python experiments/extract_ablations.py dinov2 experiments/ablation_runs
-python experiments/run_ablations.py dinov2
-python tools/layer_hter.py --zs --textctl
-python tools/layer_hter.py --padisi-auc
-python tools/layer_hter.py --zs --boot 1000 --boot_group subject
-python tools/plot_ablations.py
-python tools/plot_efficiency.py
-```
-
-The cache command writes frozen patch features and text scores to `outputs/`. The numerical decomposition
-compares regenerated results with the two original rounded no-text rows in `experiments/reference_no_text.txt`.
-Small numerical differences may occur across hardware and library versions. The plot scripts redraw the
-published panels from the values used in the manuscript. DINOv2 extraction needs `timm` and either a
-local `dinov2_vitb14_pretrain.pth` in the extraction output directory or access to the pretrained model.
-
-For MAC measurements, run `python experiments/inference_complexity.py lsts` (or `clip`, `vit`, `mmdg`,
-`mmdg_plus_plus`). For MMDG and MMDG++, set `MMDG_MODELS_DIR` to the directory containing the official
-`mmdg.py` and `mmdg_plus_plus.py` model definitions from the MMDG++ repository.
-
-For the supplementary RGB-only experiments, set `OCIM_DATA_ROOT` to the directory containing the
-CASIA-FASD, Replay-Attack, MSU-MFSD, and OULU-NPU dataset folders. See
-`python experiments/rgb_ocim_extract.py --help` for extraction options. Use the default output
-directory when running `python experiments/rgb_ocim_evaluate.py`.
-
-## Repository layout
-
-```
-lsts/data.py         MMDG data loader (CASIA-CeFA, PADISI-Face, CASIA-SURF, WMCA)
-lsts/metrics.py      HTER / AUC
-tools/layer_hter.py  feature extraction, text scores, heads, all protocols, ablations, bootstrap, figure data
-tools/backbone_heads.py  ViT / DINO / CLIP / CLIP ViT-L/14 / SigLIP backbones with the same heads (+ text for CLIP, SigLIP)
-tools/finetune_analysis.py  frozen readout vs. full fine-tuning and LP-FT of the same encoder, feature drift (CKA)
-tools/complexity.py  FLOPs, parameters, speed
-tools/evidence_maps.py   exact per-patch evidence maps
-tools/evidence_stats.py  the same decomposition averaged over all test images by class, modality and region
-tools/make_figs.py   PGFPlots figures from the logs
-```
+- Frozen feature extraction for the multimodal and RGB-only datasets lives in
+  [experiments](experiments). Use the scripts' help options for dataset and output settings.
+- The [tools directory](tools) contains scripts for evidence visualization and for redrawing
+  the manuscript's ablation and efficiency plots. The plotting scripts write PDFs to
+  `outputs/figures/`.
+- For MAC measurements, run `python experiments/inference_complexity.py lsts`.
+  To measure MMDG or MMDG++, set `MMDG_MODELS_DIR` to the directory containing the
+  corresponding official model definitions.
 
 ## Citation
 
