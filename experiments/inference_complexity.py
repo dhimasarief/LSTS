@@ -19,7 +19,7 @@ OFFICIAL = Path(os.environ.get("MMDG_MODELS_DIR", HERE.parent / "external/mmdg_p
 DEPTHS = (3, 6, 9, 12)
 
 
-class LSTS(nn.Module):
+class LaTRA(nn.Module):
     def __init__(self, visual):
         super().__init__()
         self.visual = visual.requires_grad_(False)
@@ -95,8 +95,8 @@ def setup(name):
             model = cls().eval()
         return model, lambda x: model.forward_test(*x)["out_all"], [model.model.visual.conv1], model.model.transformer
     clip_model = clip_b16()
-    if name == "lsts":
-        model = LSTS(clip_model.visual).eval()
+    if name == "latra":
+        model = LaTRA(clip_model.visual).eval()
         return model, model, [model.visual.conv1], None
     return clip_model, lambda x: torch.stack([clip_model.encode_image(image) for image in x]), [
         clip_model.visual.conv1
@@ -144,7 +144,7 @@ def measure(name):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", choices=("lsts", "clip", "vit", "mmdg", "mmdg_plus_plus"))
+    parser.add_argument("model", choices=("latra", "clip", "vit", "mmdg", "mmdg_plus_plus"))
     parser.add_argument("--threads", type=int, default=3)
     args = parser.parse_args()
     torch.manual_seed(0)

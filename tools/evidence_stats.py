@@ -1,4 +1,4 @@
-"""Evidence statistics of LSTS over ALL test images (quantifies the maps of tools/evidence_maps.py).
+"""Evidence statistics of LaTRA over ALL test images (quantifies the maps of tools/evidence_maps.py).
 
 The method of tools/layer_hter.py --zs (lambda 1e-3): per layer l in 3, 6, 9, 12 and modality m the average of the 196 patch
 tokens after block l, plus the zero-shot live - spoof text score c_m; standardized; one class-balanced L2 logistic head per
@@ -18,8 +18,8 @@ from PIL import Image
 from torch.utils.data import DataLoader
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, ROOT)
-from lsts.data import CLIP_MEAN, CLIP_STD, MultiModalFAS, load_paths_config
-from lsts.templates import MODALITIES
+from latra.data import CLIP_MEAN, CLIP_STD, MultiModalFAS, load_paths_config
+from latra.templates import MODALITIES
 
 dev, LAYERS, DS, LAM = "cuda", (3, 6, 9, 12), "CPSW", 1e-3
 LIMIT = int(sys.argv[1]) if len(sys.argv) > 1 else 0                      # smoke test: images per train split

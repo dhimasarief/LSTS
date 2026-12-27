@@ -10,7 +10,7 @@ import clip, torch, torch.nn as nn, torch.nn.functional as F
 from torch.utils.flop_counter import FlopCounterMode
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, ROOT)
-from lsts.templates import MODALITIES
+from latra.templates import MODALITIES
 dev = "cuda"; LAYERS = (3, 6, 9, 12); torch.manual_seed(0)
 cm = clip.load("ViT-B/16", device="cpu", jit=False)[0].float().to(dev).eval(); v = cm.visual
 n_vis = sum(p.numel() for p in v.parameters()); n_all = sum(p.numel() for p in cm.parameters())

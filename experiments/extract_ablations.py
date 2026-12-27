@@ -10,7 +10,7 @@ from torch.utils.data import DataLoader
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from lsts.data import CLIP_MEAN, CLIP_STD, MultiModalFAS, load_paths_config
+from latra.data import CLIP_MEAN, CLIP_STD, MultiModalFAS, load_paths_config
 
 DEPTHS = (3, 6, 9, 12)
 MODS = ("rgb", "depth", "ir")
