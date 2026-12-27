@@ -2,7 +2,6 @@
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-from matplotlib.transforms import Bbox
 import numpy as np
 
 output = Path(__file__).resolve().parents[1] / "outputs" / "figures"
@@ -15,7 +14,14 @@ plt.rcParams.update({
     "axes.edgecolor": "#A5AEBD", "axes.labelcolor": "#243349",
     "text.color": "#243349", "pdf.fonttype": 42,
 })
-fig, axes = plt.subplots(3, 3, figsize=(7.14, 4.62), layout="constrained")
+# Each figure is single-column with stacked panels.
+fig_readout, axes_readout = plt.subplots(3, 1, figsize=(3.45, 4.05), layout="constrained",
+                                         gridspec_kw={"height_ratios": [1.12, 1, 1]})
+fig_text, axes_text = plt.subplots(3, 1, figsize=(3.45, 3.75), layout="constrained",
+                                   gridspec_kw={"height_ratios": [.8, 1, 1.15]})
+fig_transfer, axes_transfer = plt.subplots(3, 1, figsize=(3.45, 3.85), layout="constrained",
+                                           gridspec_kw={"height_ratios": [.85, .85, 1.25]})
+axes = np.array([axes_readout, axes_text, axes_transfer])
 
 
 def panel(ax, caption, axis="y"):
@@ -40,7 +46,7 @@ panel(ax, "(b) Readout by target")
 for x, values, color, marker, label in (
     (-.15, [.47, 4.27, 6.60, 15.61, 6.74], GRAY, "s", "Concat."),
     (0, [1.07, 5.27, 9.91, 6.60, 5.71], BLUE, "^", "Independent"),
-    (.15, [.26, 5.07, 7.81, 6.43, 4.89], ORANGE, "o", "LSTS"),
+    (.15, [.26, 5.07, 7.81, 6.43, 4.89], ORANGE, "o", "LaTRA"),
 ):
     ax.plot(np.arange(5) + x, values, marker, color=color, markersize=3.8, label=label)
 ax.axvline(3.5, color="#A5AEBD", ls=":", lw=.7)
@@ -65,7 +71,7 @@ for values, color, marker, label in (
     ax.plot(range(5), values, color=color, marker=marker, ms=3, lw=1.25, label=label)
 ax.axvline(1, color=GRAY, ls=":", lw=.75)
 ax.set_xticks(range(5), [r"$10^{-4}$", r"$10^{-3}$", r"$10^{-2}$", r"$10^{-1}$", r"$1$"])
-ax.set_xlabel(r"Penalty $lambda$")
+ax.set_xlabel(r"Penalty $\lambda$")
 ax.set_ylabel("Mean HTER (%)")
 ax.legend(frameon=False, fontsize=6, loc="upper left")
 
@@ -143,15 +149,5 @@ ax.scatter([], [], color=ORANGE, s=12, label="With text")
 ax.legend(loc="lower right", frameon=False, fontsize=5.5, handletextpad=.15, borderpad=.1)
 ax.set_xlabel("Mean HTER (%)")
 
-fig.canvas.draw()
-renderer = fig.canvas.get_renderer()
-bounds = [
-    Bbox.union([ax.get_tightbbox(renderer) for ax in row])
-    .transformed(fig.dpi_scale_trans.inverted())
-    for row in axes
-]
-left = min(box.x0 for box in bounds)
-right = max(box.x1 for box in bounds)
-for name, box in zip(("readout", "text", "transfer"), bounds):
-    crop = Bbox.from_extents(left - .02, box.y0 - .02, right + .02, box.y1 + .02)
-    fig.savefig(output / f"ablation_{name}.pdf", bbox_inches=crop)
+for name, figure in (("readout", fig_readout), ("text", fig_text), ("transfer", fig_transfer)):
+    figure.savefig(output / f"ablation_{name}.pdf")
